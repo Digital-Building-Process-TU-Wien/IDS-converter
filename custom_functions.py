@@ -1110,6 +1110,36 @@ merger = Merger(
     ['override']
 )
 
+def _normalize_general_values(value):
+    """Normalize comma-separated values into a pipe-separated string.
+
+    :param value: Comma-separated values, or None.
+    :type value: Any
+    :return: Normalized values, or None if no values remain.
+    :rtype: str | None
+    """
+    if value is None:
+        return None
+    values = [part.strip() for part in str(value).split(",") if part.strip()]
+    return "|".join(values) or None
+
+def _parse_instruction_value(instructions, keyword):
+    """Extract and normalize a named value from specification instructions.
+
+    :param instructions: Semicolon-separated specification instruction text.
+    :type instructions: str
+    :param keyword: Name of the value to extract.
+    :type keyword: str
+    :return: The normalized value, or None if the keyword is absent or empty.
+    :rtype: str | None
+    """
+    match = re.search(
+        rf"(?:^|;)\s*{re.escape(keyword)}\s*:\s*([^;]*)",
+        instructions,
+        flags=re.IGNORECASE,
+    )
+    return _normalize_general_values(match.group(1)) if match else None
+
 def convert_IDS_to_Excel(ids_path, ids_name, ids_format, output_path):
     # Define colors
     green_fill = PatternFill(start_color="C6E0B4", end_color="C6E0B4", fill_type="solid")
@@ -1137,13 +1167,13 @@ def convert_IDS_to_Excel(ids_path, ids_name, ids_format, output_path):
     # Create the IDS4ALL sheet
     df_Template=pd.DataFrame({
         "Entry": [
-            "Sheet name", "Skipped rows", "Title", "Copyright", "Version", "Description", "Author", "IFC version", "File separator", "Entity-based applicability", "", "This sheet with the given sheet name and the column and row structure is required for the use of the IDS4ALL converter."],
+            "Sheet name", "Skipped rows", "Title", "Copyright", "Version", "Description", "Author", "Purpose", "Milestone", "IFC version", "File separators", "Entity-based applicability", "", "This sheet with the given sheet name and the column and row structure is required for the use of the IDS4ALL converter."],
         "Value (please fill in)": [
-            "", "0", ids_info.get("title"), ids_info.get("copyright"), ids_info.get("version"), ids_info.get("description"), ids_info.get("author"), "", "", "", "", ""],
+            "", "0", ids_info.get("title"), ids_info.get("copyright"), ids_info.get("version"), ids_info.get("description"), ids_info.get("author"), ids_info.get("purpose"), ids_info.get("milestone"), "", "", "", "", ""],
         "Necessity": [
-            "Required", "Optional", "Required", "Optional", "Optional", "Optional", "Optional", "Required", "Optional", "Optional", "", ""],
+            "Required", "Optional", "Required", "Optional", "Optional", "Optional", "Optional", "Optional", "Optional", "Required", "Optional", "Optional", "", ""],
         "Possible values": [
-            "", "", "", "", "", "", "", "IFC2X3,IFC4,IFC4X3_ADD2", "Phase,Role,Usecase", "Yes", "", ""],
+            "", "", "", "", "", "", "", "", "", "IFC2X3,IFC4,IFC4X3_ADD2", "Phase,Role,Usecase", "Yes", "", ""],
         "Description": [
             "Name of the excel sheet which contains the information requirements", 
             "Number of rows above the header row. The header row contains the column names, e.g. A.Entity, A.Property, R.Property.", 
@@ -1152,6 +1182,8 @@ def convert_IDS_to_Excel(ids_path, ids_name, ids_format, output_path):
             "Version included in the metadata of the created IDS",
             "Description included in the metadata of the created IDS",
             "Email address included in the metadata of the created IDS",
+            "Definition of the purpose for the IDS file globally. This is included in the metadata. If this field is used, the purpose information derived from the specification instructions is not included in the IDS metadata.",
+            "Definition of the milestone for the IDS file globally. This is included in the metadata. If this field is used, the milestone (phase) information derived from the specification instructions is not included in the IDS metadata.",
             "Default Ifc versions used for each specification (multiple selection possible). This setting is overwritten for specification which use the column SpecificationIfcVersion to specify the Ifc version individually.",
             "Categories that can be used to separate the specifications in different IDS files (multiple selection possible). If the keyword 'Phase' is used, an individual IDS file is created for each different phase. If 'Phase' and 'Role' are used, an individual IDS file is created for each unique combination of different phases and roles. If no file separator is used, one IDS file with all specifications is created.",
             "This field allows to generate IDS files with an entity-based applicability. This means the converter only considers the applicability columns A.Entity, A.Attribute, and A.AttributeValue. The attribute columns are considered because of user-defined predefined types. If requirements are specified in more detail than entity-based by using additional applicability columns, these columns are ignored and the requirements are merged into one requirement. If requirements to be merged include multiple complex restrictions other than enumerations, these values are ignored in the merge process. Enumerations are merged into one requirement.", "", ""
@@ -1212,21 +1244,9 @@ def convert_IDS_to_Excel(ids_path, ids_name, ids_format, output_path):
         spec_usecase = None
         
         if spec.instructions:
-            # Extract the data with regex
-            spec_phase = re.search(r"Phase\s*:\s*([^;]+)", spec.instructions)
-            spec_role = re.search(r"Role\s*:\s*([^;]+)", spec.instructions)
-            spec_usecase = re.search(r"Usecase\s*:\s*([^;]+)", spec.instructions)
-
-            # Join the data if there are several
-            if spec_phase:
-                spec_phase = spec_phase.group(1).strip()
-                spec_phase = "|".join([p.strip() for p in spec_phase.split(",")])
-            if spec_role:
-                spec_role = spec_role.group(1).strip()
-                spec_role = "|".join([r.strip() for r in spec_role.split(",")])
-            if spec_usecase:
-                spec_usecase = spec_usecase.group(1).strip()
-                spec_usecase = "|".join([u.strip() for u in spec_usecase.split(",")])
+            spec_phase = _parse_instruction_value(spec.instructions, "Phase")
+            spec_role = _parse_instruction_value(spec.instructions, "Role")
+            spec_usecase = _parse_instruction_value(spec.instructions, "Usecase")
 
         for app in ids_applicability:
             if isinstance(app, ids.Entity):
@@ -1343,7 +1363,7 @@ def convert_IDS_to_Excel(ids_path, ids_name, ids_format, output_path):
 
     # In IDS4ALL, cell B4 corresponds to the title of the sheet
     df_Template.loc[df_Template["Entry"] == "Sheet name", "Value (please fill in)"] = sheet_name2
-    # Insert the first IFC version from the specifications into cell B8
+    # Set the first IFC version from the specifications
     df_Template.loc[df_Template["Entry"] == "IFC version", "Value (please fill in)"] = first_ifc_version
     # Create the Excel file
     os.makedirs(output_path, exist_ok=True)
@@ -1363,21 +1383,21 @@ def convert_IDS_to_Excel(ids_path, ids_name, ids_format, output_path):
         ws_IDS4ALL.column_dimensions["E"].width = 100
         # Enable text wrapping and align to top
         from openpyxl.styles import Alignment
-        for row in ws_IDS4ALL.iter_rows(min_row=1, max_row=11):
+        for row in ws_IDS4ALL.iter_rows(min_row=1, max_row=13):
             for cell in row:
                 cell.alignment = Alignment(wrap_text= True, vertical="top")
         # Color cells in column B green
-        for row in range(2, 11 + 1):
+        for row in range(2, 13 + 1):
             ws_IDS4ALL[f"B{row}"].fill = green_fill
         # Add borders to cells
-        for row in ws_IDS4ALL.iter_rows(min_row=1, max_row=11, min_col=1, max_col=5):
+        for row in ws_IDS4ALL.iter_rows(min_row=1, max_row=13, min_col=1, max_col=5):
             for cell in row:
                 cell.border = thin_border
         # Format the first row bold
         for cell in ws_IDS4ALL[1]:
             cell.font = bold_font
         # Format the note row bold
-        ws_IDS4ALL["A13"].font = bold_font
+        ws_IDS4ALL["A15"].font = bold_font
 
     # Specifications sheet
         # Auto-fit column widths

@@ -163,6 +163,12 @@ def create_ids_files(separated_excel_data, data_dict, output_path, excel_name, s
         if len(sep_data['general']['Role']) != 0: string_purpose += 'Role: ' + ', '.join(sep_data['general']['Role']) + '; '
         if len(sep_data['general']['Usecase']) != 0: string_purpose += 'Usecase: ' + ', '.join(sep_data['general']['Usecase']) + '; '
         string_purpose = string_purpose[0:len(string_purpose)-2]
+        purpose = data_dict.get('Purpose')
+        if purpose is None or (isinstance(purpose, str) and not purpose.strip()):
+            purpose = string_purpose or None
+        milestone = data_dict.get('Milestone')
+        if milestone is None or (isinstance(milestone, str) and not milestone.strip()):
+            milestone = string_milestone or None
         
         # Create IDS object
         my_ids = ids.Ids(
@@ -172,8 +178,8 @@ def create_ids_files(separated_excel_data, data_dict, output_path, excel_name, s
             description=data_dict['Description'] if 'Description' in data_dict else None,
             author=data_dict['Author'] if 'Author' in data_dict else None,
             date=date.today().strftime('%Y-%m-%d'),
-            purpose=string_purpose if string_purpose != '' else None,
-            milestone=string_milestone if string_milestone != '' else None,
+            purpose=purpose,
+            milestone=milestone,
         )
         
         # Create IDS specifications
