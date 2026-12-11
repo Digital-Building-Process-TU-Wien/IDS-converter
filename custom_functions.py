@@ -36,6 +36,20 @@ STRING_REQUIREMENTCARDINALITY = 'Cardinality'
 KEYWORD_NONE = '_none_'
 KEYWORD_MISSING = '_MISSING_'
 
+PIPE_LITERAL_FACET_COLUMNS = {
+    'R.Description.Entity',
+    'R.PropertyDatatype',
+    'R.PropertyURI',
+    'R.Description.Property',
+    'R.MaterialURI',
+    'R.ClassificationURI',
+    'R.Cardinality',
+}
+PIPE_LITERAL_SPECIFICATION_COLUMNS = {
+    STRING_SPECIFICATIONCARDINALITY,
+    STRING_SPECIFICATIONNAME,
+}
+
 entity_description_dict = {}
 property_description_dict = {}
 
@@ -410,7 +424,8 @@ def load_columns(EXCEL_PATH, sheet_name, skipped_rows, columns_to_import, all_co
 
 def pandas_row_to_dict(current_row):
     '''Stores values of the current row of a pandas dataframe into a dictionary using the column names as keys.
-    Uses '\\&' and '|' as delimiter but does not differentiate in their meaning. Stores the values in a list and assigns it to a key in the dictionary.
+    Uses '\\&' and '|' as delimiters except in specification cardinality and name columns, where values remain literal.
+    Stores the values in a list and assigns it to a key in the dictionary.
     (key = [value, value, value])
 
     :param current_row: Pandas row
@@ -428,8 +443,11 @@ def pandas_row_to_dict(current_row):
         #if isinstance(column_data,str): #or not np.isnan(column_data):
         if column_data != KEYWORD_NONE and column_data != KEYWORD_MISSING:
             column_data = column_data.strip()
-            #Use delimiters to distinguish between different values (for general data, the delimiters have the same meaning)
-            or_values = column_data.replace('\\&','|').split('|')
+            if column_name in PIPE_LITERAL_SPECIFICATION_COLUMNS:
+                or_values = [column_data]
+            else:
+                #Use delimiters to distinguish between different values (for general data, the delimiters have the same meaning)
+                or_values = column_data.replace('\\&','|').split('|')
             #Omit KEYWORD_MISSING values
             or_values_cleaned = []
             values_list = []
@@ -496,6 +514,7 @@ def split_OR_AND_values(input_dict, is_entity_based_app):
         keylist = input_dict.keys()
         for key in keylist:
             value = input_dict[key]
+            full_key = key
             key = key.split('.')[1]
             values_list = []
             if value != KEYWORD_NONE and value != KEYWORD_MISSING:
@@ -518,8 +537,10 @@ def split_OR_AND_values(input_dict, is_entity_based_app):
                         raise Exception('Number of AND values (separated by \\&) is invalid for ' + key + ' ' + value + '. All columns of one IDS facet require the same number of AND values. Required number of AND values: ' + str(number_of_and_values))
                 values_list = []
                 for and_value in and_values:
+                    if full_key in PIPE_LITERAL_FACET_COLUMNS:
+                        or_values = [and_value]
                     #if the value is a pattern, do not split the value using the | delimiter, because | already has a meaning in the pattern
-                    if and_value[:8] == 'pattern=':
+                    elif and_value[:8] == 'pattern=':
                         or_values = [and_value]
                     else:
                         #Use delimiters to distinguish between different 'OR' values
